@@ -2,11 +2,11 @@
 
 A small self-hosted CI/CD runner for trusted Git projects. Run checks, package tested artifacts, build an image with Docker Buildx, and deploy with Docker Compose. Release state, images, logs, and scheduling stay on your Linux host. Local verification runs on Linux or macOS.
 
-## Install an independent dashboard
+## Optional dashboard
 
-[راهنمای فارسی نصب و افزودن پروژه](dashboard/SETUP.fa.md) · [Dashboard reference](dashboard/README.md)
+The dashboard provides a Persian operator interface with two-factor sign-in, project history, live logs, resource charts, and confirmed release controls. Each installation has its own project state and account.
 
-For a fresh Linux host, run `sudo ./dashboard/install.sh ci.example.org` from the source tree with your own hostname. The installer includes the runner, builds the UI in Docker and binds the panel to loopback. Configure HTTPS using the generated Caddy example and retrieve the private first-login file over SSH. Each host gets independent credentials and project state. Register trusted repositories with `sudo cicd-project --help`. The CLI-only installation below remains available.
+Use the [English setup and usage guide](dashboard/SETUP.md) for a new Linux host. See the [dashboard operations reference](dashboard/README.md) for manual installations, upgrades, and configuration.
 
 ## Requirements
 
@@ -17,35 +17,46 @@ For a fresh Linux host, run `sudo ./dashboard/install.sh ci.example.org` from th
 
 ## Quick start
 
-Run the module's own tests:
+Clone the module and run its tests from the repository root.
 
 ```sh
+git clone https://github.com/bardouei/cicd-modular.git
+cd cicd-modular
 python3 -B -m unittest discover -s tests -v
 ```
 
-Prepare a small source repository containing an `index.html` and a `Dockerfile` based on `examples/static-site/Dockerfile.example`. Install on your Linux host from this directory:
+Install the runner on the Linux deployment host from the same source tree.
 
 ```sh
 sudo ./install.sh
-sudo docker buildx create --name cicd-modular --driver docker-container \
-  --driver-opt memory=640m,memory-swap=768m,cpu-period=100000,cpu-quota=100000
-sudo install -m 0600 examples/static-site/projects.json /etc/cicd-modular/projects.json
-sudo install -m 0600 examples/static-site/compose.yaml /etc/cicd-modular/example-site.compose.yaml
-sudo install -d -m 0700 /var/lib/cicd-modular/repos
-sudo git init --bare /var/lib/cicd-modular/repos/example-site.git
-sudo git -C /var/lib/cicd-modular/repos/example-site.git config receive.denyNonFastForwards true
-sudo git -C /var/lib/cicd-modular/repos/example-site.git config receive.denyDeletes true
 ```
 
-Push a source revision from your workstation and run it on Linux. The deployment example listens on the server's loopback interface.
+Create the sample site on the same host. It will listen on the server's loopback interface.
 
 ```sh
-git push ssh://USER@SERVER/var/lib/cicd-modular/repos/example-site.git HEAD:refs/heads/main
+sample_dir=$(mktemp -d)
+printf '<!doctype html><title>CI/CD example</title><h1>CI/CD example</h1>\n' > "$sample_dir/index.html"
+cp examples/static-site/Dockerfile.example "$sample_dir/Dockerfile"
+git -C "$sample_dir" init -b main
+git -C "$sample_dir" add Dockerfile index.html
+git -C "$sample_dir" -c user.name='CI Example' -c user.email='ci@example.org' \
+  commit -m 'Add the example site'
+sudo install -d -m 0700 /var/lib/cicd-modular/repos
+sudo git clone --bare "$sample_dir" /var/lib/cicd-modular/repos/example-site.git
+sudo cicd-project example-site --profile static \
+  --repo /var/lib/cicd-modular/repos/example-site.git --publish 18281:8080
+```
+
+Verify, deploy, and check the active site.
+
+```sh
 sudo cicd-modular check example-site
 sudo cicd-modular run example-site
 sudo cicd-modular status example-site
 curl --fail http://127.0.0.1:18281/
 ```
+
+Use the [dashboard setup guide](dashboard/SETUP.md#3-register-and-check-a-project) to register a real remote repository or enable unattended deployment. The [static-site example](examples/static-site/) also includes a complete project profile and Compose manifest.
 
 ## Daily operations
 
@@ -79,13 +90,13 @@ To compile on a workstation before releasing on a smaller server:
 
 Existing Compose projects can supply a `deploy.binding` with the existing project name, image variable mapping, environment files, deployment lock, and active image file. Start with `adopt` on the exact deployed commit. Adoption checks live container image IDs and HTTP probes without recreating containers. Bound builds can declare one recipe per managed service in `build.targets`. Additional Compose overlays are applied in their declared order.
 
-Python-free application commands can use `verify.postgres` to start an isolated PostgreSQL test fixture. Verification containers share its private loopback interface. Each run creates fresh test databases and removes the fixture and its network afterwards.
+Docker verification can use `verify.postgres` to start an isolated PostgreSQL test fixture. Verification containers share its private loopback interface. Each run creates fresh test databases and removes the fixture and its network afterwards.
 
 Deployment checks the actual running image and probes the service. If a release fails, it restores the last verified image. On the first failure it stops the services started by the new deployment. Keep the previous image and the recorded Compose manifest available for recovery. Configure `binding.migration_paths` to hold automatic releases when schema files change. After a reviewed migration has finished, release that revision manually with `run --schema-ready`. Rollback restores images and does not reverse database schema changes.
 
 ## Scheduling and upgrades
 
-Set `auto_deploy` to enable deployment when the configured branch advances. A project can also set `fetch_remote` to fetch directly from an authorized remote. With a push mirror, the timer reads its local branch. When an artifact is required, the timer waits until the matching archive is present.
+The included systemd timer polls the configured branch about every three minutes after the previous run finishes. Set `fetch_remote` to refresh an authorized server-side mirror first. With a push mirror, the timer reads its local branch. Set `auto_deploy` to build and deploy each newly verified branch tip. A check-only watch records the verification result. When a matching build artifact is required, the timer waits for it. Keep remote credentials and project-specific settings on the host.
 
 ```sh
 sudo systemctl enable --now cicd-modular@example-site.timer
@@ -98,7 +109,3 @@ Copy a newer version to the host and run `./install.sh` again. The installer kee
 ## License
 
 MIT.
-
-## Optional web console
-
-The [dashboard](dashboard/README.md) provides a Persian operator interface with two-factor login, resource charts, project history, live logs and confirmation of manual releases and rollbacks. It reuses the installed runner through a local socket. The command-line installation works independently.
