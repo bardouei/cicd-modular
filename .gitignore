@@ -7,3 +7,16 @@ __pycache__/
 examples/*
 !examples/static-site/
 !examples/static-site/**
+
+dashboard/.venv/
+dashboard/.state/
+dashboard/ui/node_modules/
+dashboard/ui/dist/
+dashboard/*.sqlite*
+dashboard/*.tar
+activation.json
+CI-Activation.html
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.ruff_cache/

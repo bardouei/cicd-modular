@@ -1,0 +1,38 @@
+name: cicd-dashboard
+services:
+  panel:
+    build: .
+    image: local/cicd-dashboard:1
+    user: "${PANEL_UID:?}:${PANEL_GID:?}"
+    environment:
+      PANEL_ORIGIN: ${PANEL_ORIGIN:?}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    init: true
+    restart: unless-stopped
+    volumes:
+      - /run/cicd-dashboard:/run/cicd-dashboard:ro
+      - /var/lib/cicd-dashboard:/state
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 220m
+    cpus: 0.5
+    pids_limit: 64
+    networks:
+      edge:
+        aliases: [modular-dashboard]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health',timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 3
+      start_period: 5s
+    logging:
+      options: {max-size: 5m, max-file: "2"}
+networks:
+  edge:
+    external: true
+    name: ${EDGE_NETWORK:?}

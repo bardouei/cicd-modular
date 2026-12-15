@@ -1,0 +1,8 @@
+*
+!ui/
+ui/*
+!ui/dist/
+!ui/dist/**
+!webapp.py
+!requirements.txt
+!Dockerfile

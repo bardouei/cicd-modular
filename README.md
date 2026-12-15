@@ -92,3 +92,7 @@ Copy a newer version to the host and run `./install.sh` again. The installer kee
 ## License
 
 MIT.
+
+## Optional web console
+
+The [dashboard](dashboard/README.md) provides a Persian operator interface with two-factor login, resource charts, project history, live logs and confirmation of manual releases and rollbacks. It reuses the installed runner through a local socket. The command-line installation works independently.

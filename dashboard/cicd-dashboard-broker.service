@@ -1,0 +1,23 @@
+[Unit]
+Description=CI/CD Modular control socket
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+Group=cicd-panel
+RuntimeDirectory=cicd-dashboard
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=restart
+WorkingDirectory=/opt/cicd-modular/dashboard
+ExecStart=/usr/bin/python3 -IB /opt/cicd-modular/dashboard/broker.py
+UMask=0077
+Restart=on-failure
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+TimeoutStopSec=1800
+
+[Install]
+WantedBy=multi-user.target
