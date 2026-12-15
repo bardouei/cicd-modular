@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import cicd
 
+logger = logging.getLogger(__name__)
 ROOT = Path("/var/lib/cicd-modular")
 CONFIG = Path("/etc/cicd-modular/projects.json")
 NAMES = CONFIG.with_name("github-projects.json")
@@ -55,11 +56,60 @@ def metrics():
                 )
             last = total, idle
         except (OSError, ValueError, KeyError):
-            logging.warning("Cannot read system statistics")
+            logger.warning("Cannot read system statistics")
         time.sleep(3)
 
 
+def presentation(project, settings, repo):
+    # Only display fields cross the socket. Never forward Git paths or runner settings.
+    meta = settings.get("dashboard", {})
+    if not isinstance(meta, dict):
+        meta = {}
+
+    def field(key, default):
+        value = meta.get(key)
+        return (
+            value.strip()[:100] if isinstance(value, str) and value.strip() else default
+        )
+
+    return {
+        "project": project,
+        "repo": field("repository", repo),
+        "title": field("title", project),
+        "icon": field("icon", "code"),
+        "color": field("color", "blue"),
+        "branch": settings.get("ref", "HEAD").removeprefix("refs/heads/"),
+    }
+
+
+def can_publish(settings):
+    policy = settings.get("dashboard", {})
+    return (
+        "build" in settings
+        and "deploy" in settings
+        and isinstance(policy, dict)
+        and policy.get("allow_release", settings.get("auto_deploy", False)) is True
+    )
+
+
 def snapshot(project, settings, repo):
+    fields = presentation(project, {}, repo)
+    try:
+        if not isinstance(settings, dict) or not isinstance(
+            settings.get("ref", "HEAD"), str
+        ):
+            raise TypeError("Invalid project")
+        fields = presentation(project, settings, repo)
+        return {**fields, **project_status(project, settings)}
+    except (cicd.Failure, OSError, ValueError, KeyError, TypeError, AttributeError):
+        logger.warning("Cannot load project %s", project)
+        return dict(
+            **fields, unavailable=True, history=[], services=[], canPublish=False
+        )
+
+
+def project_status(project, settings):
+    runner = cicd.Pipeline(project, settings, CONFIG.parent, ROOT)
     root = ROOT / project
     state = read(root / "state.json", {})
     history = []
@@ -81,28 +131,30 @@ def snapshot(project, settings, repo):
             )
     previous = state.get("previous") or {}
     active = state.get("active") or {}
-    runner = cicd.Pipeline(project, settings, CONFIG.parent, ROOT)
     try:
         head = runner.revision(None)
     except cicd.Failure:
         head = None
+    deployable = "deploy" in settings and "build" in settings
     can_revert = bool(
-        previous and previous.get("manifest_sha256") == runner.manifest_digest()
+        deployable
+        and previous
+        and previous.get("manifest_sha256") == runner.manifest_digest()
     )
-    return dict(
-        project=project,
-        repo=repo,
-        head=head,
-        active=active.get("commit"),
-        deployed=active.get("built_at") or active.get("adopted_at"),
-        previous=previous.get("commit"),
-        canRevert=can_revert,
-        pending=bool(state.get("pending")),
-        auto=settings.get("auto_deploy", False),
-        services=runner.services(),
-        history=history,
-        job=jobs.get(project),
-    )
+    return {
+        "canPublish": can_publish(settings),
+        "checkOnly": not deployable,
+        "head": head,
+        "active": active.get("commit"),
+        "deployed": active.get("built_at") or active.get("adopted_at"),
+        "previous": previous.get("commit"),
+        "canRevert": can_revert,
+        "pending": bool(state.get("pending")),
+        "auto": settings.get("auto_deploy", False),
+        "services": runner.services() if deployable else [],
+        "history": history,
+        "job": jobs.get(project),
+    }
 
 
 def tail(path):
@@ -147,7 +199,7 @@ def execute(runner):
     try:
         runner.run(runner.action, runner.target if runner.action == "run" else None)
         status = "passed"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - always finish the job without exposing command output
         status = "failed"
         if "already running" in str(exc) or "locked" in str(exc):
             status = "busy"
@@ -155,7 +207,7 @@ def execute(runner):
             status = "migration"
         if str(exc) == "stale":
             status = "stale"
-        logging.error("job failed for %s (%s)", runner.name, status)
+        logger.error("job failed for %s (%s)", runner.name, status)
     with mutex:
         jobs[runner.name] = {**jobs[runner.name], "status": status}
 
@@ -170,17 +222,17 @@ def dispatch(req):
     }
     if req["op"] == "summary":
         disk = shutil.disk_usage(ROOT)
-        return dict(
-            projects=[snapshot(k, v, names.get(k, k)) for k, v in projects.items()],
-            metrics=list(samples),
-            disk=round(100 * disk.used / disk.total, 1),
-        )
+        return {
+            "projects": [snapshot(k, v, names.get(k, k)) for k, v in projects.items()],
+            "metrics": list(samples),
+            "disk": round(100 * disk.used / disk.total, 1),
+        }
     key = req["project"]
     if key not in projects or not cicd.NAME.fullmatch(key):
         raise ValueError()
     if req["op"] == "log" and RUN.fullmatch(req["id"]):
         return {"text": tail(ROOT / key / (req["id"] + ".log"))}
-    if req["op"] not in ("run", "rollback") or not projects[key].get("auto_deploy"):
+    if req["op"] not in ("run", "rollback") or not can_publish(projects[key]):
         raise ValueError()
     with mutex:
         if any(j["status"] == "running" for j in jobs.values()):
@@ -188,7 +240,8 @@ def dispatch(req):
         s = snapshot(key, projects[key], names.get(key, key))
         revert = req["op"] == "rollback"
         if (
-            s["pending"]
+            s.get("unavailable")
+            or s["pending"]
             or (revert and not s["canRevert"])
             or not req["target"]
             or (
@@ -203,12 +256,12 @@ def dispatch(req):
             req["active"],
             req["op"],
         )
-        job = dict(
-            status="running",
-            action=req["op"],
-            target=runner.target,
-            time=int(time.time()),
-        )
+        job = {
+            "status": "running",
+            "action": req["op"],
+            "target": runner.target,
+            "time": int(time.time()),
+        }
         jobs[key] = job
         threading.Thread(target=execute, args=(runner,), daemon=False).start()
         return job
@@ -222,7 +275,7 @@ class Handler(socketserver.StreamRequestHandler):
         except (ValueError, KeyError, TypeError, FileNotFoundError):
             result = {"error": "invalid"}
         except Exception:
-            logging.exception("Runner unavailable")
+            logger.exception("Runner unavailable")
             result = {"error": "offline"}
         self.wfile.write(json.dumps(result).encode() + b"\n")
 

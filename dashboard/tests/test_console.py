@@ -6,11 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import pyotp
-from fastapi.testclient import TestClient
-
 import broker
+import pyotp
 import webapp
+from fastapi.testclient import TestClient
 
 
 class Web(unittest.TestCase):
@@ -22,7 +21,7 @@ class Web(unittest.TestCase):
         self.invite = "activation-token"
         self.file = data / "activation.json"
         self.file.write_text(
-            json.dumps(dict(hash=webapp.digest(self.invite), otp=self.secret))
+            json.dumps({"hash": webapp.digest(self.invite), "otp": self.secret})
         )
         patcher = patch.object(webapp, "DATA", data)
         patcher.start()
@@ -31,11 +30,11 @@ class Web(unittest.TestCase):
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
         self.client.headers.update({"origin": webapp.ORIGIN, "x-panel": "1"})
-        self.body = dict(
-            password="only-a-test-credential",
-            code=pyotp.TOTP(self.secret).now(),
-            invite=self.invite,
-        )
+        self.body = {
+            "password": "only-a-test-credential",
+            "code": pyotp.TOTP(self.secret).now(),
+            "invite": self.invite,
+        }
 
     def post(self, route, body):
         return self.client.post("/api/" + route, json=body)
@@ -45,7 +44,8 @@ class Web(unittest.TestCase):
         self.assertEqual(self.client.get("/api/log/test/test").status_code, 401)
         self.assertEqual(
             self.post(
-                "action", dict(project="test", op="run", target="a" * 40, active=None)
+                "action",
+                {"project": "test", "op": "run", "target": "a" * 40, "active": None},
             ).status_code,
             401,
         )
@@ -68,9 +68,12 @@ class Web(unittest.TestCase):
             self.assertEqual(
                 self.post(
                     "action",
-                    dict(
-                        project="test", op="rollback", target="a" * 40, active="b" * 40
-                    ),
+                    {
+                        "project": "test",
+                        "op": "rollback",
+                        "target": "a" * 40,
+                        "active": "b" * 40,
+                    },
                 ).status_code,
                 200,
             )
@@ -78,7 +81,12 @@ class Web(unittest.TestCase):
             self.assertEqual(
                 self.post(
                     "action",
-                    dict(project="test", op="shell", target="a" * 40, active="b" * 40),
+                    {
+                        "project": "test",
+                        "op": "shell",
+                        "target": "a" * 40,
+                        "active": "b" * 40,
+                    },
                 ).status_code,
                 422,
             )
@@ -138,7 +146,9 @@ class Adapter(unittest.TestCase):
                 broker,
                 "read",
                 return_value={
-                    "projects": {"sample": {"auto_deploy": True}},
+                    "projects": {
+                        "sample": {"build": {}, "deploy": {}, "auto_deploy": True}
+                    },
                     "repositories": {},
                 },
             ),
@@ -155,12 +165,12 @@ class Adapter(unittest.TestCase):
         ):
             self.assertEqual(
                 broker.dispatch(
-                    dict(
-                        op="rollback",
-                        project="sample",
-                        target="c" * 40,
-                        active="b" * 40,
-                    )
+                    {
+                        "op": "rollback",
+                        "project": "sample",
+                        "target": "c" * 40,
+                        "active": "b" * 40,
+                    }
                 ),
                 {"error": "stale"},
             )
@@ -172,14 +182,110 @@ class Adapter(unittest.TestCase):
             p.target = "b" * 40
             p.action = "rollback"
             p.save(
-                dict(
-                    active={"commit": p.expected},
-                    previous={"commit": p.target},
-                    pending=None,
-                )
+                {
+                    "active": {"commit": p.expected},
+                    "previous": {"commit": p.target},
+                    "pending": None,
+                }
             )
             with patch.object(p, "apply") as apply:
                 p.run("rollback")
                 apply.assert_called_once_with({"commit": p.target})
             self.assertEqual(p.state()["active"]["commit"], p.target)
             self.assertEqual(p.state()["previous"]["commit"], p.expected)
+
+
+class Portability(unittest.TestCase):
+    def test_configurable_projects_and_bad_entries(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            config = root / "projects.json"
+            config.write_text(
+                json.dumps(
+                    {
+                        "projects": {
+                            "docs": {
+                                "repo": "private/local/path",
+                                "ref": "refs/heads/staging",
+                                "dashboard": {
+                                    "title": "مستندات",
+                                    "repository": "team/docs",
+                                    "icon": "web",
+                                    "color": "teal",
+                                    "secret": "never-copy",
+                                },
+                            },
+                            "broken": {
+                                "deploy": {"services": []},
+                                "build": {},
+                                "repo": "/missing",
+                            },
+                        }
+                    }
+                )
+            )
+            with (
+                patch.object(broker, "CONFIG", config),
+                patch.object(broker, "ROOT", root),
+                patch.object(broker, "NAMES", root / "absent.json"),
+            ):
+                output = broker.dispatch({"op": "summary"})
+            docs, bad = output["projects"]
+            self.assertEqual(
+                (
+                    docs["branch"],
+                    docs["repo"],
+                    docs["title"],
+                    docs["color"],
+                    docs["icon"],
+                ),
+                ("staging", "team/docs", "مستندات", "teal", "web"),
+            )
+            self.assertTrue(docs["checkOnly"])
+            self.assertFalse(docs["canPublish"])
+            self.assertTrue(bad["unavailable"])
+            self.assertNotIn("never-copy", str(output))
+            self.assertNotIn("private/local/path", str(output))
+
+    def test_permissions_independent_of_scheduling(self):
+        deploy = {"build": {}, "deploy": {}}
+        self.assertTrue(broker.can_publish({**deploy, "auto_deploy": True}))
+        self.assertFalse(broker.can_publish(deploy))
+        self.assertTrue(
+            broker.can_publish({**deploy, "dashboard": {"allow_release": True}})
+        )
+        self.assertFalse(broker.can_publish({"dashboard": {"allow_release": True}}))
+        for setting in (False, "yes", 1):
+            p = {**deploy, "auto_deploy": True, "dashboard": {"allow_release": setting}}
+            with (
+                patch.object(broker, "read", return_value={"projects": {"demo": p}}),
+                self.assertRaises(ValueError),
+            ):
+                broker.dispatch({"project": "demo", "op": "run"})
+
+    def test_new_installations_have_distinct_invitations(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as name:
+            results = []
+            for domain in ("one.example.org", "two.example.org"):
+                path = Path(name) / domain
+                subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        str(Path(broker.__file__).with_name("provision.py")),
+                        "https://" + domain,
+                        path,
+                    ],
+                    check=True,
+                )
+                invitation = json.loads((path / "activation.json").read_text())
+                code = pyotp.TOTP(invitation["otp"]).now()
+                self.assertEqual(len(code), 6)
+                html = (path / "CI-Activation.html").read_text()
+                self.assertIn(domain, html)
+                self.assertNotIn(invitation["otp"], html)
+                results.append(invitation)
+            for key in ["hash", "otp"]:
+                self.assertNotEqual(results[0][key], results[1][key])

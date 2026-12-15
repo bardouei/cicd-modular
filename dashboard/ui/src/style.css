@@ -878,3 +878,24 @@ pre {
     width: 42%;
   }
 }
+
+.identity > div,
+.shortcuts button,
+.details div,
+.actions button,
+.item .grow,
+.heading p,
+.foot span,
+.login p,
+.confirm h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.icon,
+.shortcuts i {
+  flex-shrink: 0;
+}
+.badge.unavailable {
+  background: #ffebec;
+  color: #a32e42;
+}

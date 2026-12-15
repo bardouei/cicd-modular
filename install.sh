@@ -19,26 +19,33 @@ if [ -e /usr/local/bin/cicd-modular ] || [ -L /usr/local/bin/cicd-modular ]; the
   }
 fi
 
+if [ -e /usr/local/bin/cicd-project ] || [ -L /usr/local/bin/cicd-project ]; then
+  [ "$(readlink /usr/local/bin/cicd-project || true)" = /opt/cicd-modular/project.py ] || {
+    echo 'Unmanaged cicd-project executable already exists.' >&2
+    exit 1
+  }
+fi
 install -d -m 0755 /opt/cicd-modular /opt/cicd-modular/tests /opt/cicd-modular/examples
 install -d -m 0700 /etc/cicd-modular /var/lib/cicd-modular
 stage=$(mktemp -d /opt/cicd-modular/.install.XXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 install -m 0755 "$source_dir/cicd.py" "$stage/cicd.py"
+install -m 0755 "$source_dir/project.py" "$stage/project.py"
+mv -f "$stage/project.py" /opt/cicd-modular/project.py
 install -m 0755 "$source_dir/launcher" "$stage/launcher"
 mv -f "$stage/cicd.py" /opt/cicd-modular/cicd.py
 mv -f "$stage/launcher" /opt/cicd-modular/launcher
 install -m 0644 "$source_dir/README.md" /opt/cicd-modular/README.md
 install -m 0644 "$source_dir/tests/test_cicd.py" /opt/cicd-modular/tests/test_cicd.py
-for profile in "$source_dir"/examples/*; do
-  [ -d "$profile" ] || continue
-  target=/opt/cicd-modular/examples/$(basename -- "$profile")
-  install -d -m 0755 "$target"
-  for sample in "$profile"/*; do
-    [ -f "$sample" ] || continue
-    install -m 0644 "$sample" "$target/"
-  done
+# Local server profiles may contain private settings. Ship only the public example.
+install -d -m 0755 /opt/cicd-modular/examples/static-site
+for sample in compose.yaml Dockerfile.example projects.json; do
+  install -m 0644 "$source_dir/examples/static-site/$sample" /opt/cicd-modular/examples/static-site/
 done
+if [ ! -L /usr/local/bin/cicd-project ]; then
+  ln -s /opt/cicd-modular/project.py /usr/local/bin/cicd-project
+fi
 install -m 0644 "$source_dir/systemd/cicd-modular@.service" /etc/systemd/system/cicd-modular@.service
 install -m 0644 "$source_dir/systemd/cicd-modular@.timer" /etc/systemd/system/cicd-modular@.timer
 if [ ! -L /usr/local/bin/cicd-modular ]; then

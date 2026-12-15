@@ -1,6 +1,7 @@
 """Generate the operator invitation locally. Send only activation.json to the server."""
 
 import argparse
+import base64
 import html
 import json
 import os
@@ -8,8 +9,6 @@ import secrets
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlparse
-
-import pyotp
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -24,7 +23,11 @@ if __name__ == "__main__":
     token = secrets.token_urlsafe(40)
     with (args.output / "activation.json").open("x") as f:
         json.dump(
-            dict(hash=sha256(token.encode()).hexdigest(), otp=pyotp.random_base32()), f
+            {
+                "hash": sha256(token.encode()).hexdigest(),
+                "otp": base64.b32encode(secrets.token_bytes(20)).decode("ascii"),
+            },
+            f,
         )
     with (args.output / "CI-Activation.html").open("x") as f:
         f.write(f"""<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8">

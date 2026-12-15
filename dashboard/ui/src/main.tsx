@@ -53,6 +53,13 @@ type Run = {
 type Project = {
   project: string;
   repo: string;
+  title: string;
+  branch: string;
+  icon: string;
+  color: string;
+  canPublish: boolean;
+  checkOnly: boolean;
+  unavailable?: boolean;
   head: string;
   active: string;
   deployed: string;
@@ -76,20 +83,28 @@ type Data = {
     result: string;
   }[];
 };
-const panels: Record<string, [string, typeof Bot, string]> = {
-  "feedar-landing": ["تله‌پرزنت", Globe2, "blue"],
-  "feedar-app": ["پنل اپراتور", MonitorCog, "violet"],
-  "feedar-robot": ["ربات فیدار", Bot, "teal"],
-  "feedar-superadmin": ["مدیریت کل", ShieldCheck, "pink"],
-  "feedar-organ": ["پنل سازمان", Building2, "orange"],
-  robopack: ["آکادمی رباتیک", GraduationCap, "indigo"],
-};
+const icons = new Map<string, typeof CodeXml>([
+  ["web", Globe2],
+  ["desktop", MonitorCog],
+  ["bot", Bot],
+  ["admin", ShieldCheck],
+  ["office", Building2],
+  ["school", GraduationCap],
+  ["api", Server],
+  ["database", Database],
+  ["code", CodeXml],
+]);
+const colors = new Set(["blue", "violet", "teal", "pink", "orange", "indigo"]);
+const tint = (p: Project) => (colors.has(p.color) ? p.color : "blue");
+const host = location.host;
+document.title = host + " · CI/CD Modular";
 const labels: Record<string, string> = {
   passed: "موفق",
   failed: "ناموفق",
   running: "در حال اجرا",
   pending: "نیاز به بررسی",
   unknown: "بدون اجرا",
+  unavailable: "خطای تنظیمات",
   run: "انتشار",
   watch: "انتشار خودکار",
   check: "بررسی",
@@ -116,7 +131,6 @@ const time = (t: string | number) =>
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    timeZone: "Asia/Tehran",
   });
 const ago = (s: string) => {
   if (!s) return "—";
@@ -129,13 +143,14 @@ const ago = (s: string) => {
         ? fa(v) + " دقیقه پیش"
         : "همین حالا";
 };
-const title = (k: string) => panels[k]?.[0] || k;
 const stat = (p: Project) =>
-  p.pending
-    ? "pending"
-    : p.job?.status === "running"
-      ? "running"
-      : p.history[0]?.status || "unknown";
+  p.unavailable
+    ? "unavailable"
+    : p.pending
+      ? "pending"
+      : p.job?.status === "running"
+        ? "running"
+        : p.history[0]?.status || "unknown";
 const digits = (value: string) =>
   value
     .replace(/[۰-۹]/g, (n) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(n)))
@@ -162,8 +177,9 @@ async function api(url: string, body?: unknown) {
     );
   return value;
 }
-function Mark({ id }: { id: string }) {
-  const [, Icon, color] = panels[id] || [id, CodeXml, "blue"];
+function Mark({ p }: { p: Project }) {
+  const Icon = icons.get(p.icon) ?? CodeXml;
+  const color = tint(p);
   return (
     <span className={"icon " + color}>
       <Icon size={20} />
@@ -231,6 +247,7 @@ function Login({ ready }: { ready: () => void }) {
     <main className="login">
       <form onSubmit={submit}>
         <Brand />
+        <p dir="ltr">{host}</p>
         <h1>{uri ? "فعال‌سازی حساب مدیر" : "ورود به پنل انتشار"}</h1>
         <p>
           {uri
@@ -458,9 +475,7 @@ function HistoryList({
           </span>
           <span className="grow">
             <strong>
-              {projects.length > 1
-                ? title(p.project)
-                : labels[r.mode] || r.mode}
+              {projects.length > 1 ? p.title : labels[r.mode] || r.mode}
             </strong>
             <small>
               {time(r.started_at)}{" "}
@@ -607,8 +622,10 @@ function App() {
     ["history", "تاریخچهٔ اجراها", History],
     ["audit", "فعالیت مدیر", Activity],
   ];
+  const title = (id: string) =>
+    data.projects.find((p) => p.project === id)?.title ?? id;
   const shown = data.projects.filter((p) =>
-    (p.repo + title(p.project) + p.project)
+    (p.repo + p.title + p.project)
       .toLowerCase()
       .includes(search.trim().toLowerCase()),
   );
@@ -634,8 +651,8 @@ function App() {
         <nav className="shortcuts">
           {data.projects.map((p) => (
             <button key={p.project} onClick={() => open(p)}>
-              <i className={panels[p.project]?.[2]} />
-              {title(p.project)}
+              <i className={tint(p)} />
+              {p.title}
               <ChevronLeft />
             </button>
           ))}
@@ -691,9 +708,9 @@ function App() {
               </h1>
               <p>
                 {tab === "overview"
-                  ? "وضعیت پروژه‌ها و منابع سرور"
+                  ? "وضعیت پروژه‌ها و منابع سرور · " + host
                   : tab === "history"
-                    ? "تا ۶۰ اجرای اخیر هر پروژه به وقت تهران"
+                    ? "تا ۶۰ اجرای اخیر هر پروژه به وقت دستگاه"
                     : "ورود به پنل و درخواست‌های انتشار و بازگشت"}
               </p>
             </div>
@@ -754,9 +771,9 @@ function App() {
                       onClick={() => open(p)}
                     >
                       <div className="identity">
-                        <Mark id={p.project} />
+                        <Mark p={p} />
                         <div>
-                          <strong>{title(p.project)}</strong>
+                          <strong>{p.title}</strong>
                           <small dir="ltr">{p.repo}</small>
                         </div>
                       </div>
@@ -781,7 +798,11 @@ function App() {
                     </button>
                   ))}
                 {!shown.some((p) => !filter || filter === stat(p)) && (
-                  <p className="empty">پروژه‌ای پیدا نشد.</p>
+                  <p className="empty">
+                    {data.projects.length
+                      ? "پروژه‌ای پیدا نشد."
+                      : "هنوز پروژه‌ای ثبت نشده است. پروژهٔ اول را با دستور cicd-project روی سرور اضافه کنید."}
+                  </p>
                 )}
               </>
             )}
@@ -805,7 +826,7 @@ function App() {
           </section>
           <div className="foot">
             <Clock3 />
-            زمان‌ها به وقت تهران<span dir="ltr">CI/CD Modular</span>
+            زمان‌ها به وقت دستگاه<span dir="ltr">{host}</span>
           </div>
         </div>
       </main>
@@ -814,14 +835,14 @@ function App() {
           <section
             className="drawer"
             role="dialog"
-            aria-label={title(project)}
+            aria-label={current.title}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="row">
               <div className="identity">
-                <Mark id={project} />
+                <Mark p={current} />
                 <div>
-                  <h2>{title(project)}</h2>
+                  <h2>{current.title}</h2>
                   <small>{current.repo}</small>
                 </div>
               </div>
@@ -835,7 +856,7 @@ function App() {
                 <Commit hash={current.active} />
               </div>
               <div>
-                آخرین نسخهٔ main
+                آخرین نسخهٔ <bdi>{current.branch}</bdi>
                 <Commit hash={current.head} />
               </div>
               <div>
@@ -855,7 +876,7 @@ function App() {
                       busy ||
                       !!error ||
                       current.pending ||
-                      !current.auto ||
+                      !current.canPublish ||
                       !target ||
                       (rev && !current.canRevert)
                     }
@@ -870,12 +891,30 @@ function App() {
                     }}
                   >
                     {rev ? <RotateCcw /> : <ArrowUpLeft />}
-                    {rev ? "بازگشت به قبل" : "انتشار از main"}
+                    {rev ? (
+                      "بازگشت به قبل"
+                    ) : (
+                      <>
+                        انتشار از <bdi>{current.branch}</bdi>
+                      </>
+                    )}
                   </button>
                 );
               })}
             </div>
-            {!current.canRevert && <p>نسخهٔ سازگار برای بازگشت موجود نیست.</p>}
+            {current.unavailable ? (
+              <p role="alert">
+                تنظیمات یا فایل‌های پروژه روی سرور را بررسی کنید.
+              </p>
+            ) : current.checkOnly ? (
+              <p>این پروژه فقط برای اجرای تست‌ها تنظیم شده است.</p>
+            ) : !current.canPublish ? (
+              <p>دسترسی انتشار از پنل برای این پروژه فعال نیست.</p>
+            ) : !current.head ? (
+              <p>شاخهٔ تنظیم‌شده در مخزن محلی سرور پیدا نشد.</p>
+            ) : (
+              !current.canRevert && <p>نسخهٔ سازگار برای بازگشت موجود نیست.</p>
+            )}
             {current.pending && (
               <p role="alert">عملیات قبلی به بررسی سرور نیاز دارد.</p>
             )}
@@ -920,7 +959,9 @@ function App() {
             <p>
               {confirm.op === "rollback"
                 ? "بازگشت فقط سرویس را تغییر می‌دهد. داده‌های پایگاه داده به عقب برنمی‌گردند."
-                : "این عملیات روی سرور اصلی انجام می‌شود و ممکن است سرویس لحظه‌ای قطع شود."}
+                : "این عملیات روی سرور " +
+                  host +
+                  " انجام می‌شود و ممکن است سرویس لحظه‌ای قطع شود."}
             </p>
             <div className="actions">
               <button className="primary" disabled={sending} onClick={act}>

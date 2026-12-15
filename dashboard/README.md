@@ -2,6 +2,12 @@
 
 This optional console uses the existing Linux runner. The browser connects to a single-operator FastAPI service over HTTPS. A separate systemd service reads the runner state and accepts a small set of operations on a local Unix socket. A panel administrator can change production releases. Restrict access to trusted operators, preferably on a private network.
 
+## New servers
+
+Use [the standalone setup guide](SETUP.fa.md) for a fresh instance. From the repository root run `sudo ./dashboard/install.sh ci.example.org` with your DNS name. The default listener is 127.0.0.1:18292. Use `--port PORT` for another loopback port or `--edge-network NAME` for an existing Docker proxy network. Merge `/opt/cicd-dashboard/Caddyfile.example` into your HTTPS proxy configuration. Transfer `/root/cicd-first-login/CI-Activation.html` privately to the administrator and remove both copies after enrollment. Use `sudo ./dashboard/install.sh --upgrade` for subsequent managed upgrades.
+
+Project display settings are optional fields in each project's `dashboard` object in projects.json. Set `title`, `repository`, `icon` and `color` to customize presentation. For manual release control set `allow_release` to a boolean. Without this flag the previous auto_deploy policy applies. The panel displays the configured ref, uses browser local time and reads check-only projects without requiring a Compose definition. Existing manual installations should copy any custom display labels into these fields before updating. Manual builds now require the UI source and lockfile as the Dockerfile builds the frontend.
+
 ## Local build and tests
 
 Use Python 3.12 and Node 22 or newer. From the dashboard directory run
@@ -15,7 +21,7 @@ python3 -m venv .venv
 
 The tests use isolated state and simulated commands. The dashboard reads the most recent 60 run files per project, shows up to 400 lines from the last 64 KiB per log and polls the log through an authenticated event stream. Output filtering is best effort. Keep secrets out of build output. CPU and RAM samples are collected every three seconds and held in memory for three minutes. The success percentage uses completed runs in the last 24 hours within the displayed history.
 
-## Linux deployment
+## Manual Linux deployment
 
 Install the runner first. Use a dedicated system account named `cicd-panel` with its own group and no login shell. Run as administrator on the deployment host with the built dashboard directory as the working directory. The adapter requires the host's existing runner configuration and must remain owned by root. The web container does not need the Docker socket, GitHub keys or project configuration.
 

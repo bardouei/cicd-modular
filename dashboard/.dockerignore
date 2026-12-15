@@ -1,8 +1,14 @@
 *
 !ui/
 ui/*
-!ui/dist/
-!ui/dist/**
+!ui/package.json
+!ui/package-lock.json
+!ui/index.html
+!ui/tsconfig.json
+!ui/src/
+!ui/src/**
+!ui/public/
+!ui/public/**
 !webapp.py
 !requirements.txt
 !Dockerfile

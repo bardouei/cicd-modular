@@ -2,6 +2,12 @@
 
 A small self-hosted CI/CD runner for trusted Git projects. Run checks, package tested artifacts, build an image with Docker Buildx, and deploy with Docker Compose. Release state, images, logs, and scheduling stay on your Linux host. Local verification runs on Linux or macOS.
 
+## Install an independent dashboard
+
+[راهنمای فارسی نصب و افزودن پروژه](dashboard/SETUP.fa.md) · [Dashboard reference](dashboard/README.md)
+
+For a fresh Linux host, run `sudo ./dashboard/install.sh ci.example.org` from the source tree with your own hostname. The installer includes the runner, builds the UI in Docker and binds the panel to loopback. Configure HTTPS using the generated Caddy example and retrieve the private first-login file over SSH. Each host gets independent credentials and project state. Register trusted repositories with `sudo cicd-project --help`. The CLI-only installation below remains available.
+
 ## Requirements
 
 - Python 3.10 or newer and Git.

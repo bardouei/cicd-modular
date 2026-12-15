@@ -12,6 +12,7 @@ import time
 import urllib.request
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pyotp
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -92,7 +93,7 @@ def notify(token, chat):
                     text = f"{project['repo']} · {row['mode']} · {row['commit'][:8]} · {row['status']}"
                     req = urllib.request.Request(
                         f"https://api.telegram.org/bot{token}/sendMessage",
-                        data=json.dumps(dict(chat_id=chat, text=text)).encode(),
+                        data=json.dumps({"chat_id": chat, "text": text}).encode(),
                         headers={"Content-Type": "application/json"},
                     )
                     with urllib.request.urlopen(req, timeout=8) as res:
@@ -110,7 +111,7 @@ async def alerts():
             await asyncio.to_thread(
                 notify, os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"]
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - keep the optional notifier running without logging tokens
             print("Notification delivery failed")
         await asyncio.sleep(30)
 
@@ -186,7 +187,7 @@ def enroll(body: Invitation):
             raise HTTPException(409, "used")
         return {
             "uri": pyotp.TOTP(invited(body.invite)).provisioning_uri(
-                "admin", issuer_name="CI/CD Modular"
+                "admin", issuer_name=f"CI/CD Modular ({urlsplit(ORIGIN).netloc})"
             )
         }
 
