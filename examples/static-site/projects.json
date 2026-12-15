@@ -1,0 +1,19 @@
+{
+  "projects": {
+    "example-site": {
+      "repo": "/var/lib/cicd-modular/repos/example-site.git",
+      "ref": "refs/heads/main",
+      "auto_deploy": false,
+      "verify": {
+        "executor": "host",
+        "steps": [["python3", "-c", "from pathlib import Path; assert Path('index.html').stat().st_size > 0"]]
+      },
+      "build": {"dockerfile": "Dockerfile", "builder": "cicd-modular"},
+      "deploy": {
+        "compose": "example-site.compose.yaml",
+        "services": ["web"],
+        "probes": [{"url": "http://127.0.0.1:18281/", "status": 200}]
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.log
+*.tar.gz
+examples/*
+!examples/static-site/
+!examples/static-site/**

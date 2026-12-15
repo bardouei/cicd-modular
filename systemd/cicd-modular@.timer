@@ -1,0 +1,10 @@
+[Unit]
+Description=Check configured Git branch for %i
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=3min
+RandomizedDelaySec=15sec
+
+[Install]
+WantedBy=timers.target

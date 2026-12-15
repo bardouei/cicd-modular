@@ -1,0 +1,14 @@
+[Unit]
+Description=CI/CD Modular for %i
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cicd-modular watch %i
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=40min

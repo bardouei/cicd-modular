@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+export CICD_CONFIG="${CICD_CONFIG:-/etc/cicd-modular/projects.json}"
+export CICD_HOME="${CICD_HOME:-/var/lib/cicd-modular}"
+exec python3 /opt/cicd-modular/cicd.py "$@"
