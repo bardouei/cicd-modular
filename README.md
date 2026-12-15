@@ -47,6 +47,8 @@ curl --fail http://127.0.0.1:18281/
 | --- | --- |
 | `cicd-modular check PROJECT [--ref REVISION]` | Run checks from an isolated Git snapshot. |
 | `cicd-modular pack PROJECT [--ref REVISION]` | Run checks and write a commit-bound build artifact. |
+| `cicd-modular prepare PROJECT [--ref REVISION]` | Verify and build release images without starting the Compose services. |
+| `cicd-modular adopt PROJECT [--ref REVISION]` | Verify and record the running release of a bound Compose project. |
 | `cicd-modular run PROJECT [--ref REVISION]` | Check, build and deploy a revision, then probe it. |
 | `cicd-modular watch PROJECT` | Check a synchronized branch and optionally deploy when it changes. |
 | `cicd-modular status PROJECT` | Inspect active and previous releases and pending recovery. |
@@ -69,7 +71,11 @@ To compile on a workstation before releasing on a smaller server:
 3. Sync the same commit to the server mirror. Set `artifact.required: true` in the server profile. The deployment checks the commit and configured paths before importing the archive. Optional `artifact.copy_from_source` entries contain `source` and `target` workspace paths for static files already in Git.
 4. Use `build.context` for the paths to stage from the verified workspace and `build.recipe` for a host-managed Dockerfile. This lets the server package tested output into an image with a small runtime base.
 
-Deployment checks the actual running image and probes the service. If a release fails, it restores the last verified image. On the first failure it stops the services started by the new deployment. Keep the previous image and the recorded Compose manifest available for recovery. Plan migrations and database backups separately.
+Existing Compose projects can supply a `deploy.binding` with the existing project name, image variable mapping, environment files, deployment lock, and active image file. Start with `adopt` on the exact deployed commit. Adoption checks live container image IDs and HTTP probes without recreating containers. Bound builds can declare one recipe per managed service in `build.targets`. Additional Compose overlays are applied in their declared order.
+
+Python-free application commands can use `verify.postgres` to start an isolated PostgreSQL test fixture. Verification containers share its private loopback interface. Each run creates fresh test databases and removes the fixture and its network afterwards.
+
+Deployment checks the actual running image and probes the service. If a release fails, it restores the last verified image. On the first failure it stops the services started by the new deployment. Keep the previous image and the recorded Compose manifest available for recovery. Configure `binding.migration_paths` to hold automatic releases when schema files change. After a reviewed migration has finished, release that revision manually with `run --schema-ready`. Rollback restores images and does not reverse database schema changes.
 
 ## Scheduling and upgrades
 

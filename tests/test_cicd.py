@@ -91,6 +91,25 @@ class PipelineStateTests(unittest.TestCase):
                 with self.pipeline.lock():
                     self.fail('second lock was acquired')
 
+    def test_adopt_verifies_existing_images_without_starting_containers(self):
+        project = self.pipeline
+        manifest = project.root / 'compose.yaml'
+        manifest.write_text('services: {}\n')
+        image_env = project.root / 'active.env'
+        image = 'example/site:' + self.a['commit']
+        image_env.write_text('SITE_IMAGE=' + image + '\n')
+        project.settings['deploy'] = {'compose': str(manifest), 'services': ['web']}
+        project.binding = {'project': 'example', 'env_files': [], 'active_env': str(image_env),
+                           'image_variables': {'web': 'SITE_IMAGE'}}
+        with patch.object(project, 'compose', return_value='{"services":{"web":{"image":"' + image + '"}}}') as compose:
+            with patch.object(project, 'image_id', return_value='sha256:' + 'a' * 64):
+                with patch.object(project, 'verify_deployment') as verify:
+                    project.adopt(project.state(), self.a['commit'])
+        compose.assert_called_once_with(None, 'config', '--format', 'json', capture=True)
+        verify.assert_called_once()
+        self.assertEqual(project.state()['active']['images']['web']['tag'], image)
+        self.assertEqual(image_env.read_text(), 'SITE_IMAGE=' + image + '\n')
+
 
 class SnapshotTests(unittest.TestCase):
     def test_git_snapshot_rejects_links_and_path_traversal(self):
