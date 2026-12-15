@@ -78,7 +78,9 @@ def presentation(project, settings, repo):
         "title": field("title", project),
         "icon": field("icon", "code"),
         "color": field("color", "blue"),
-        "branch": settings.get("ref", "HEAD").removeprefix("refs/heads/"),
+        "branch": re.sub(
+            r"^refs/(?:heads/|remotes/[^/]+/)", "", settings.get("ref", "HEAD")
+        ),
     }
 
 

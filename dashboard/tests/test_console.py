@@ -247,6 +247,18 @@ class Portability(unittest.TestCase):
             self.assertNotIn("never-copy", str(output))
             self.assertNotIn("private/local/path", str(output))
 
+    def test_branch_display_preserves_nested_names(self):
+        for ref in (
+            "refs/remotes/origin/release/v2",
+            "refs/heads/release/v2",
+            "release/v2",
+        ):
+            with self.subTest(ref=ref):
+                self.assertEqual(
+                    broker.presentation("demo", {"ref": ref}, "demo")["branch"],
+                    "release/v2",
+                )
+
     def test_permissions_independent_of_scheduling(self):
         deploy = {"build": {}, "deploy": {}}
         self.assertTrue(broker.can_publish({**deploy, "auto_deploy": True}))
