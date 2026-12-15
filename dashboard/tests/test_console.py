@@ -301,3 +301,69 @@ class Portability(unittest.TestCase):
                 results.append(invitation)
             for key in ["hash", "otp"]:
                 self.assertNotEqual(results[0][key], results[1][key])
+
+
+class WorkerIntegration(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.repo = {"profile": "demo", "name": "demo-web"}
+        self.spec = {
+            "ref": "refs/remotes/github/main",
+            "auto_deploy": True,
+            "release_driver": str(broker.WORKER_DIR / "release-driver.py"),
+        }
+        self.p = broker.GuardedPipeline("demo", self.spec, self.root, self.root)
+        self.p.action = "run"
+        self.p.target = "a" * 40
+        self.p.expected = None
+        self.p.revision = lambda _: self.p.target
+        alias = self.root / "names.json"
+        alias.write_text(json.dumps({"repositories": {"1": self.repo}}))
+        for mocker in (
+            patch.object(broker, "NAMES", alias),
+            patch.object(broker, "worker"),
+        ):
+            mocker.start()
+            self.addCleanup(mocker.stop)
+        broker.worker.REMOTE_REF = self.spec["ref"]
+        broker.worker.JOURNAL = self.root
+        self.client = broker.worker.Worker.return_value
+        self.client.projects = {"demo": self.spec}
+
+    def test_allowlisted_tip_only(self):
+        self.client.deploy.return_value = "deployed"
+        self.assertEqual(broker.release_with_worker(self.p), "passed")
+        self.client.deploy.assert_called_once_with(
+            self.repo, self.p.target, self.p.target
+        )
+
+    def test_held_stale_disabled_and_rollback_are_rejected(self):
+        for attr, value in (
+            ("action", "rollback"),
+            ("expected", "b" * 40),
+            ("revision", lambda _: "c" * 40),
+        ):
+            with (
+                patch.object(self.p, attr, value),
+                self.assertRaises(broker.cicd.Failure),
+            ):
+                broker.release_with_worker(self.p)
+        for option in (
+            {"rollout_only": "b" * 40},
+            {"auto_deploy": False},
+            {"release_driver": "/tmp/other"},
+            {"dashboard": {"allow_release": False}},
+        ):
+            with patch.dict(self.spec, option), self.assertRaises(broker.cicd.Failure):
+                broker.release_with_worker(self.p)
+        self.client.deploy.assert_not_called()
+
+    def test_worker_lock_and_permissions(self):
+        with (self.root / "worker.lock").open("a") as lock:
+            broker.fcntl.flock(lock, broker.fcntl.LOCK_EX)
+            self.assertEqual(broker.release_with_worker(self.p), "busy")
+        with patch.object(broker, "worker", None):
+            self.assertFalse(broker.can_publish(self.spec))
+        self.client.deploy.assert_not_called()

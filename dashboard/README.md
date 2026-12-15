@@ -51,3 +51,7 @@ Manual deployment targets the configured branch tip in the server mirror. Refres
 The audit list records accepted and rejected requests. Check the runner history for completed builds and the latest manual request status for rollbacks. Process-local status and metrics reset when the broker restarts. To update the broker, wait for running work to finish before restarting its service. To update the UI, rebuild it and redeploy the web container without replacing its persistent directory.
 
 Telegram delivery is off by default. To opt in, set both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` privately in the deployment environment and recreate the container. The optional notifier sends the repository name, mode, short revision and result of newly completed runs.
+
+### Optional GitHub worker integration
+
+On hosts already using the trusted, administrator-installed GitHub worker in `/usr/local/libexec/cicd-modular/github`, the broker can use that worker's existing release policy for projects configured with its `release-driver.py`. Set `CICD_GITHUB_WORKER=1` in the broker systemd environment only on hosts with this integration, using the same Python runtime and PATH as the worker. The broker serializes with the worker, checks the configured remote tip and current revision, and honors rollout restrictions. The supported worker API provides deployment only. These projects do not expose manual rollback. Other installations require no worker and keep the normal Compose path.

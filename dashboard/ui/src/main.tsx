@@ -59,6 +59,8 @@ type Project = {
   color: string;
   canPublish: boolean;
   checkOnly: boolean;
+  external?: boolean;
+  held?: boolean;
   unavailable?: boolean;
   head: string;
   active: string;
@@ -877,6 +879,7 @@ function App() {
                       !!error ||
                       current.pending ||
                       !current.canPublish ||
+                      (!!current.external && current.active === current.head) ||
                       !target ||
                       (rev && !current.canRevert)
                     }
@@ -908,10 +911,18 @@ function App() {
               </p>
             ) : current.checkOnly ? (
               <p>این پروژه فقط برای اجرای تست‌ها تنظیم شده است.</p>
+            ) : current.held ? (
+              <p>شاخهٔ فعلی خارج از نسخهٔ مجاز انتشار این پروژه است.</p>
             ) : !current.canPublish ? (
               <p>دسترسی انتشار از پنل برای این پروژه فعال نیست.</p>
             ) : !current.head ? (
               <p>شاخهٔ تنظیم‌شده در مخزن محلی سرور پیدا نشد.</p>
+            ) : current.external ? (
+              <p>
+                {current.active === current.head ? "آخرین نسخه فعال است. " : ""}
+                انتشار از مسیر اختصاصی پروژه انجام می‌شود. بازگشت دستی از پنل در
+                دسترس نیست.
+              </p>
             ) : (
               !current.canRevert && <p>نسخهٔ سازگار برای بازگشت موجود نیست.</p>
             )}

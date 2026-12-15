@@ -2,6 +2,7 @@
 
 import collections
 import contextlib
+import fcntl
 import json
 import logging
 import os
@@ -22,6 +23,12 @@ CONFIG = Path("/etc/cicd-modular/projects.json")
 NAMES = CONFIG.with_name("github-projects.json")
 SOCKET = Path("/run/cicd-dashboard/runner.sock")
 RUN = re.compile(r"20\d{6}T\d{6}-[a-f0-9]{8}")
+WORKER_DIR = Path("/usr/local/libexec/cicd-modular/github")
+worker = None
+if os.getenv("CICD_GITHUB_WORKER") == "1":
+    sys.path.insert(0, str(WORKER_DIR))
+    import worker
+
 jobs = {}
 mutex = threading.Lock()
 samples = collections.deque(maxlen=60)
@@ -84,11 +91,23 @@ def presentation(project, settings, repo):
     }
 
 
+def uses_driver(settings):
+    return (
+        worker is not None
+        and settings.get("release_driver") == str(WORKER_DIR / "release-driver.py")
+        and settings.get("ref") == worker.REMOTE_REF
+        and settings.get("auto_deploy") is True
+    )
+
+
 def can_publish(settings):
     policy = settings.get("dashboard", {})
     return (
-        "build" in settings
-        and "deploy" in settings
+        (
+            uses_driver(settings)
+            if "release_driver" in settings
+            else "build" in settings and "deploy" in settings
+        )
         and isinstance(policy, dict)
         and policy.get("allow_release", settings.get("auto_deploy", False)) is True
     )
@@ -137,15 +156,25 @@ def project_status(project, settings):
         head = runner.revision(None)
     except cicd.Failure:
         head = None
-    deployable = "deploy" in settings and "build" in settings
+    deployable = (
+        "deploy" in settings
+        and "build" in settings
+        and "release_driver" not in settings
+    )
+    external = "release_driver" in settings
+    held = external and bool(
+        settings.get("rollout_only") and settings["rollout_only"] != head
+    )
     can_revert = bool(
         deployable
         and previous
         and previous.get("manifest_sha256") == runner.manifest_digest()
     )
     return {
-        "canPublish": can_publish(settings),
-        "checkOnly": not deployable,
+        "canPublish": can_publish(settings) and not held,
+        "checkOnly": not deployable and not external,
+        "external": external,
+        "held": held,
         "head": head,
         "active": active.get("commit"),
         "deployed": active.get("built_at") or active.get("adopted_at"),
@@ -197,10 +226,50 @@ class GuardedPipeline(cicd.Pipeline):
             yield
 
 
+def release_with_worker(runner):
+    # The installed worker owns its deployment checks and takes the pipeline lock itself.
+    # Serialize with its drain/reconcile jobs and never run a command from the request.
+    if runner.action != "run" or not uses_driver(runner.settings):
+        raise cicd.Failure("stale")
+    with (worker.JOURNAL / "worker.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return "busy"
+        config = read(NAMES)
+        matches = [
+            v for v in config["repositories"].values() if v["profile"] == runner.name
+        ]
+        current = worker.Worker(config)
+        if (
+            len(matches) != 1
+            or current.projects.get(runner.name) != runner.settings
+            or not can_publish(runner.settings)
+        ):
+            raise cicd.Failure("stale")
+        with runner.lock():
+            if (
+                runner.settings.get("rollout_only")
+                and runner.settings["rollout_only"] != runner.target
+            ):
+                raise cicd.Failure("stale")
+        result = current.deploy(matches[0], runner.target, runner.target)
+        return {
+            "deployed": "passed",
+            "already-active": "passed",
+            "retry": "busy",
+            "schema-blocked": "migration",
+            "superseded": "stale",
+        }.get(result, "failed")
+
+
 def execute(runner):
     try:
-        runner.run(runner.action, runner.target if runner.action == "run" else None)
-        status = "passed"
+        if "release_driver" in runner.settings:
+            status = release_with_worker(runner)
+        else:
+            runner.run(runner.action, runner.target if runner.action == "run" else None)
+            status = "passed"
     except Exception as exc:  # noqa: BLE001 - always finish the job without exposing command output
         status = "failed"
         if "already running" in str(exc) or "locked" in str(exc):
@@ -243,6 +312,7 @@ def dispatch(req):
         revert = req["op"] == "rollback"
         if (
             s.get("unavailable")
+            or s.get("held")
             or s["pending"]
             or (revert and not s["canRevert"])
             or not req["target"]
