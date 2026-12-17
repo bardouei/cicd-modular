@@ -21,3 +21,21 @@ CI-Activation.html
 *.sqlite-shm
 *.sqlite-wal
 .ruff_cache/
+
+# Operating system files
+._*
+Thumbs.db
+desktop.ini
+
+# Python
+.pytest_cache/
+.mypy_cache/
+.venv/
+
+# Node.js
+node_modules/
+.npm/
+.eslintcache
+npm-debug.log*
+yarn-error.log*
+*.tsbuildinfo
