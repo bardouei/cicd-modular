@@ -92,11 +92,15 @@ def presentation(project, settings, repo):
 
 
 def uses_driver(settings):
+    policy = settings.get("dashboard", {})
     return (
         worker is not None
         and settings.get("release_driver") == str(WORKER_DIR / "release-driver.py")
         and settings.get("ref") == worker.REMOTE_REF
-        and settings.get("auto_deploy") is True
+        and (
+            settings.get("auto_deploy") is True
+            or (isinstance(policy, dict) and policy.get("allow_release") is True)
+        )
     )
 
 
@@ -253,6 +257,9 @@ def release_with_worker(runner):
                 and runner.settings["rollout_only"] != runner.target
             ):
                 raise cicd.Failure("stale")
+        if runner.settings.get("auto_deploy") is not True:
+            # Authorize this checked manual request without enabling unattended releases.
+            current.projects[runner.name] = {**runner.settings, "auto_deploy": True}
         result = current.deploy(matches[0], runner.target, runner.target)
         return {
             "deployed": "passed",

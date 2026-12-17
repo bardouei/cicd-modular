@@ -339,6 +339,20 @@ class WorkerIntegration(unittest.TestCase):
             self.repo, self.p.target, self.p.target
         )
 
+    def test_explicit_manual_release_keeps_automatic_deployment_disabled(self):
+        self.spec.update(auto_deploy=False, dashboard={"allow_release": True})
+
+        def deploy(repository, commit, tip):
+            self.assertEqual((repository, commit, tip), (self.repo, self.p.target, self.p.target))
+            self.assertIs(self.client.projects["demo"]["auto_deploy"], True)
+            self.assertIs(self.spec["auto_deploy"], False)
+            return "deployed"
+
+        self.client.deploy.side_effect = deploy
+        self.assertTrue(broker.can_publish(self.spec))
+        self.assertEqual(broker.release_with_worker(self.p), "passed")
+        self.assertIs(self.spec["auto_deploy"], False)
+
     def test_held_stale_disabled_and_rollback_are_rejected(self):
         for attr, value in (
             ("action", "rollback"),
