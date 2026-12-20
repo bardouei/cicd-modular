@@ -1,5 +1,9 @@
 # CI/CD Modular
 
+[![Pipeline and dashboard tests](https://github.com/bardouei/cicd-modular/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bardouei/cicd-modular/actions/workflows/ci.yml)
+
+[Contributing](CONTRIBUTING.md) · [Change log](CHANGELOG.md)
+
 A small self-hosted CI/CD runner for trusted Git projects. Run checks, package tested artifacts, build an image with Docker Buildx, and deploy with Docker Compose. Release state, images, logs, and scheduling stay on your Linux host. Local verification runs on Linux or macOS.
 
 ## Optional dashboard
